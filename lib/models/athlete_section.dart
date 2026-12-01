@@ -8,6 +8,7 @@ import '../screens/athlete/fitness/workout_input_entry.dart';
 import '../screens/athlete/fitness/workout_recommend_screen.dart';
 import '../screens/athlete/gear/bike_screen.dart';
 import '../screens/athlete/riding/randonneuring_screen.dart';
+import '../screens/athlete/riding/ride_analysis_screen.dart';
 import '../screens/athlete/riding/ride_feed_screen.dart';
 
 class SectionMenu {
@@ -85,7 +86,7 @@ enum AthleteSection {
   ),
   riding(
     title: '라이딩 기록',
-    subtitle: '기록 · 랜도너스 · 투어링',
+    subtitle: '기록 · 분석 · 랜도너스 · 투어링',
     description: '라이딩과 장거리 계획을 관리해요',
     icon: Icons.directions_bike,
     color: Color(0xFF2EC4B6),
@@ -95,6 +96,12 @@ enum AthleteSection {
         description: '거리 · 시간 · 획득고도를 기록해요',
         icon: Icons.timeline,
         builder: RideFeedScreen.new,
+      ),
+      SectionMenu(
+        title: '라이딩 분석',
+        description: '파워 커브 · FTP · 성향 · 체력과 피로',
+        icon: Icons.insights,
+        builder: RideAnalysisScreen.new,
       ),
       SectionMenu(
         title: '랜도너스 계획',

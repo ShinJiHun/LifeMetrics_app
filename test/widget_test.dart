@@ -42,7 +42,7 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('증권 대시보드'), findsOneWidget);
+    expect(find.text('증권 · 토스 계좌'), findsOneWidget);
     expect(find.text('어떤 나를 측정할까요?'), findsNothing);
   });
 
@@ -60,7 +60,7 @@ void main() {
     const menus = {
       '신체 기록': ['건강검진', '인바디'],
       '피트니스 기록': ['오늘 운동 추천', '입력', '기록'],
-      '라이딩 기록': ['라이딩 기록', '랜도너스 계획', '투어링 계획', '라이브 라이딩'],
+      '라이딩 기록': ['라이딩 기록', '라이딩 분석', '랜도너스 계획', '투어링 계획', '라이브 라이딩'],
       '장비 기록': ['내 자전거'],
     };
     for (final MapEntry(key: section, value: items) in menus.entries) {

@@ -28,6 +28,7 @@ class Ride {
     this.movingSeconds,
     this.elevationGain,
     this.avgPower,
+    this.normalizedPower,
     this.avgHeartRate,
     this.calories,
     this.relativeEffort,
@@ -43,6 +44,7 @@ class Ride {
   final int? movingSeconds;
   final double? elevationGain; // 획득고도 (m)
   final double? avgPower; // W
+  final double? normalizedPower; // NP (W), 파워미터 기록만
   final double? avgHeartRate; // bpm
   final int? calories;
   final int? relativeEffort;
@@ -80,6 +82,9 @@ class Ride {
     avgPower: json['hasPower'] == false
         ? null
         : (json['avgPower'] as num?)?.toDouble(),
+    normalizedPower: json['hasPower'] == false
+        ? null
+        : (json['normalizedPower'] as num?)?.toDouble(),
     avgHeartRate: (json['avgHeartRate'] as num?)?.toDouble(),
     calories: (json['calories'] as num?)?.toInt(),
     relativeEffort: (json['relativeEffort'] as num?)?.toInt(),

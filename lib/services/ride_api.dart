@@ -28,6 +28,24 @@ class RideApi {
     return rides..sort((a, b) => b.startTime.compareTo(a.startTime));
   }
 
+  // [from] 날짜 이후 라이딩 전부 (훈련 부하 계산용), 최신순
+  Future<List<Ride>> fetchRidesSince(DateTime from, {int size = 500}) async {
+    final d =
+        '${from.year}-${from.month.toString().padLeft(2, '0')}-${from.day.toString().padLeft(2, '0')}';
+    final list =
+        await getJson(
+              _client,
+              '/api/activity/list',
+              query: {'startDate': d, 'page': '0', 'size': '$size'},
+              timeout: const Duration(seconds: 20),
+            )
+            as List;
+    final rides = list
+        .map((e) => Ride.fromJson(e as Map<String, dynamic>))
+        .toList();
+    return rides..sort((a, b) => b.startTime.compareTo(a.startTime));
+  }
+
   Future<RideDetail> fetchDetail(int id) async => RideDetail.fromJson(
     await getJson(_client, '/api/activity/$id/summary') as Map<String, dynamic>,
   );

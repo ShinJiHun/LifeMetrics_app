@@ -98,6 +98,7 @@ Future<Object?> getJson(
   http.Client client,
   String path, {
   Map<String, String> query = const {},
+  Duration timeout = const Duration(seconds: 10),
 }) async {
   final uri = Uri.parse('$apiBaseUrl$path')
       .replace(queryParameters: {...query, 'userId': '$apiUserId'});
@@ -106,7 +107,7 @@ Future<Object?> getJson(
   try {
     res = await client
         .get(uri, headers: _readHeaders())
-        .timeout(const Duration(seconds: 10));
+        .timeout(timeout);
   } catch (_) {
     throw const ApiException('서버에 연결할 수 없어요');
   }

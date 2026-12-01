@@ -10,6 +10,7 @@ import '../../../services/api_client.dart';
 import '../../../services/power_api.dart';
 import '../../../services/randonneuring_api.dart';
 import '../../../services/ride_api.dart';
+import '../../../services/ride_store.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/status_message.dart';
 import 'ride_analysis_charts.dart';
@@ -27,12 +28,15 @@ class RideAnalysisScreen extends StatefulWidget {
     this.powerApi,
     this.rideApi,
     this.randoApi,
+    this.store,
     this.now,
   });
 
   final PowerApi? powerApi;
   final RideApi? rideApi;
   final RandonneuringApi? randoApi;
+  // 폰 캐시. 안 주면 앱 공용 캐시, 단 api 를 직접 주면(테스트) 캐시 없이 서버에서 바로
+  final RideStore? store;
   final DateTime? now; // 테스트에서 '오늘' 고정용
 
   @override
@@ -51,17 +55,72 @@ class _RideAnalysisScreenState extends State<RideAnalysisScreen> {
   late final RandonneuringApi _randoApi = widget.randoApi ?? RandonneuringApi();
   late final DateTime _today = widget.now ?? DateTime.now();
 
-  late Future<PowerProfile> _profile = _powerApi.fetchProfile();
+  late final RideStore? _store =
+      widget.store ??
+      (widget.powerApi == null && widget.rideApi == null ? RideStore.shared : null);
+
+  late Future<PowerProfile> _profile = _store == null
+      ? _powerApi.fetchProfile()
+      : _cachedProfile();
   Future<List<Ride>>? _rides;
   Future<List<RandoResult>>? _results;
   Future<(List<Ride>, List<RandoResult>)>? _goalData;
+  bool _syncing = false; // 캐시를 서버와 맞추는 중
 
-  void _retry() => setState(() {
-    _profile = _powerApi.fetchProfile();
-    _rides = null;
-    _results = null;
-    _goalData = null;
-  });
+  void _retry() {
+    setState(() {
+      _profile = _store?.fetchProfile() ?? _powerApi.fetchProfile();
+      _rides = null;
+      _results = null;
+      _goalData = null;
+    });
+    if (_store != null) _refresh(profileFresh: true);
+  }
+
+  // 캐시: 저장된 프로필로 바로 그리고, 뒤에서 서버와 맞춤. 저장된 게 없으면 서버에서 받아 저장
+  Future<PowerProfile> _cachedProfile() async {
+    final s = _store!;
+    final cached = await s.cachedProfile();
+    if (cached != null) {
+      _refresh();
+      return cached;
+    }
+    final p = await s.fetchProfile();
+    _refresh(profileFresh: true);
+    return p;
+  }
+
+  // 라이딩 목록을 서버와 맞추고, 새 라이딩이 들어왔거나 프로필이 오래됐으면 프로필도 다시 받아 화면 갱신.
+  // 서버에 못 붙으면 저장된 기록 그대로 두고 알림만
+  Future<void> _refresh({bool full = false, bool profileFresh = false}) async {
+    final s = _store;
+    if (s == null || _syncing) return;
+    await Future<void>.value(); // build 중에 불려도 setState 는 그 뒤에
+    if (!mounted) return;
+    setState(() => _syncing = true);
+    try {
+      final r = await s.sync(full: full);
+      final refetch =
+          !profileFresh && (r.changed || full || await s.profileStale());
+      final p = refetch ? await s.fetchProfile() : null;
+      if (!mounted) return;
+      setState(() {
+        if (p != null) _profile = Future.value(p);
+        if (r.changed || full) {
+          _rides = null;
+          _goalData = null;
+        }
+      });
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('저장된 기록으로 보여 줘요 (${e.message})')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
 
   // 공식 기록은 못 받아도 나머지 비교는 보여 줌
   Future<List<RandoResult>> _loadResults() => _results ??= _randoApi
@@ -72,13 +131,15 @@ class _RideAnalysisScreenState extends State<RideAnalysisScreen> {
   Future<(List<Ride>, List<RandoResult>)> _loadGoalData() =>
       _goalData ??= (() async => (await _loadRides(), await _loadResults()))();
 
-  Future<List<Ride>> _loadRides() => _rides ??= _rideApi.fetchRidesSince(
-    DateTime(
+  Future<List<Ride>> _loadRides() {
+    final from = DateTime(
       _today.year,
       _today.month,
       _today.day - _loadShownDays - _loadWarmupDays,
-    ),
-  );
+    );
+    return _rides ??=
+        _store?.ridesOrSync(since: from) ?? _rideApi.fetchRidesSince(from);
+  }
 
   void _openRide(int id, DateTime? date, String? name) {
     final d = date ?? _today;
@@ -101,6 +162,23 @@ class _RideAnalysisScreenState extends State<RideAnalysisScreen> {
           backgroundColor: Colors.transparent,
           foregroundColor: Colors.white,
           title: const Text('라이딩 분석'),
+          actions: [
+            if (_store != null)
+              _syncing
+                  ? const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : IconButton(
+                      tooltip: '전체 다시 받기',
+                      onPressed: () => _refresh(full: true),
+                      icon: const Icon(Icons.sync),
+                    ),
+          ],
           bottom: TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.start,

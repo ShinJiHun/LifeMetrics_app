@@ -4,15 +4,19 @@ import '../../../models/athlete_section.dart';
 import '../../../models/ride.dart';
 import '../../../services/api_client.dart';
 import '../../../services/ride_api.dart';
+import '../../../services/ride_store.dart';
 import '../../../utils/format.dart';
 import 'ride_detail_screen.dart';
 import 'ride_route_map.dart';
 
-// 라이딩 기록: 스트라바 피드처럼 최신 라이딩부터 카드로
+// 라이딩 기록: 스트라바 피드처럼 최신 라이딩부터 카드로.
+// 폰 캐시(RideStore)가 있으면 저장된 기록을 바로 보여 주고 뒤에서 새 기록만 받아 갱신.
+// api 만 주면(테스트) 예전처럼 서버에서 페이지씩 받음
 class RideFeedScreen extends StatefulWidget {
-  const RideFeedScreen({super.key, this.api});
+  const RideFeedScreen({super.key, this.api, this.store});
 
   final RideApi? api;
+  final RideStore? store;
 
   @override
   State<RideFeedScreen> createState() => _RideFeedScreenState();
@@ -22,6 +26,9 @@ class _RideFeedScreenState extends State<RideFeedScreen> {
   static final _color = AthleteSection.riding.color;
 
   late final RideApi _api = widget.api ?? RideApi();
+  late final RideStore? _store =
+      widget.store ?? (widget.api == null ? RideStore.shared : null);
+  bool _syncing = false; // 캐시를 서버와 맞추는 중 (처음 전체 받기 포함)
 
   // 한 번에 받는 개수. 스크롤이 끝에 닿으면 다음 페이지
   static const _pageSize = 10;
@@ -40,6 +47,7 @@ class _RideFeedScreenState extends State<RideFeedScreen> {
 
   // 처음부터 다시 (당겨서 새로고침 포함)
   Future<void> _load() async {
+    if (_store != null) return _loadCached();
     try {
       final rides = await _api.fetchRides(page: 0, size: _pageSize);
       if (mounted) {
@@ -52,6 +60,45 @@ class _RideFeedScreenState extends State<RideFeedScreen> {
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  // 캐시: 저장된 기록을 먼저 보여 주고, 서버와 맞춘 뒤 바뀐 게 있으면 다시 그림.
+  // 서버에 못 붙어도 저장된 기록이 있으면 그대로 두고 알림만
+  Future<void> _loadCached({bool full = false}) async {
+    final store = _store!;
+    try {
+      final cached = await store.rides();
+      if (mounted && cached.isNotEmpty) {
+        setState(() {
+          _rides = cached;
+          _hasMore = false;
+          _error = null;
+        });
+      }
+      if (mounted) setState(() => _syncing = true);
+      final r = await store.sync(full: full);
+      if (!mounted) return;
+      if (r.changed || cached.isEmpty) {
+        final fresh = await store.rides();
+        if (!mounted) return;
+        setState(() {
+          _rides = fresh;
+          _hasMore = false;
+          _error = null;
+        });
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (_rides == null) {
+        setState(() => _error = e.message);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('저장된 기록을 보여 줘요 (${e.message})')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
     }
   }
 
@@ -90,6 +137,20 @@ class _RideFeedScreenState extends State<RideFeedScreen> {
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
         title: const Text('라이딩 기록'),
+        actions: [
+          if (_store != null)
+            IconButton(
+              tooltip: '전체 다시 받기',
+              onPressed: _syncing ? null : () => _loadCached(full: true),
+              icon: const Icon(Icons.sync),
+            ),
+        ],
+        bottom: _syncing && _rides != null
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(2),
+                child: LinearProgressIndicator(minHeight: 2),
+              )
+            : null,
       ),
       body: switch ((_rides, _error)) {
         (null, final String error) => _Message(
@@ -98,7 +159,24 @@ class _RideFeedScreenState extends State<RideFeedScreen> {
           color: _color,
           onRetry: _retry,
         ),
-        (null, _) => const Center(child: CircularProgressIndicator()),
+        (null, _) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              if (_store != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  '처음이라 전체 라이딩 기록을 받는 중이에요',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.55),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
         (final List<Ride> rides, _) => RefreshIndicator(
           onRefresh: _load,
           child: rides.isEmpty

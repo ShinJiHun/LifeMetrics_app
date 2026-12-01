@@ -46,9 +46,12 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   file_picker: ^13.4.1
   home_widget: ^0.10.0
+  sqflite: ^2.4.1
+  path: ^1.9.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  sqflite_common_ffi: ^2.3.4 # PC 에서 테스트할 때 SQLite
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

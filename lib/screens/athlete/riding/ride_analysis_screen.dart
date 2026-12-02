@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import '../../../models/athlete_section.dart';
 import '../../../models/power_profile.dart';
 import '../../../models/rando_goal.dart';
+import '../../../models/rando_goal_prefs.dart';
 import '../../../models/randonneuring.dart';
 import '../../../models/ride.dart';
+import '../../../models/training_goal.dart';
 import '../../../models/training_load.dart';
 import '../../../services/api_client.dart';
 import '../../../services/power_api.dart';
@@ -64,7 +66,7 @@ class _RideAnalysisScreenState extends State<RideAnalysisScreen> {
       : _cachedProfile();
   Future<List<Ride>>? _rides;
   Future<List<RandoResult>>? _results;
-  Future<(List<Ride>, List<RandoResult>)>? _goalData;
+  Future<_GoalData>? _goalData;
   bool _syncing = false; // 캐시를 서버와 맞추는 중
 
   void _retry() {
@@ -127,9 +129,17 @@ class _RideAnalysisScreenState extends State<RideAnalysisScreen> {
       .fetchResults()
       .catchError((Object _) => <RandoResult>[]);
 
-  // 목표 탭: 라이딩 목록(체력 계산)과 공식 기록. 기록 쪽은 실패해도 빈 목록이라 차례로 기다림
-  Future<(List<Ride>, List<RandoResult>)> _loadGoalData() =>
-      _goalData ??= (() async => (await _loadRides(), await _loadResults()))();
+  // 목표 탭: 라이딩 목록(체력 계산) · 공식 기록 · 폰에 저장한 목표 · 웹의 훈련 목표.
+  // 라이딩 목록 말고는 실패해도 비운 채로 보여 줌
+  Future<_GoalData> _loadGoalData() => _goalData ??= (() async => _GoalData(
+    rides: await _loadRides(),
+    results: await _loadResults(),
+    prefs: await RandoGoalPrefs.load(),
+    training: await _powerApi.fetchTrainingGoal().then<TrainingGoal?>(
+      (g) => g,
+      onError: (Object _) => null,
+    ),
+  ))();
 
   Future<List<Ride>> _loadRides() {
     final from = DateTime(
@@ -989,13 +999,13 @@ class _GoalTab extends StatelessWidget {
   });
 
   final PowerProfile profile;
-  final Future<(List<Ride>, List<RandoResult>)> Function() load;
+  final Future<_GoalData> Function() load;
   final DateTime today;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<(List<Ride>, List<RandoResult>)>(
+    return FutureBuilder<_GoalData>(
       future: load(),
       builder: (context, snap) {
         if (snap.hasError) {
@@ -1008,7 +1018,7 @@ class _GoalTab extends StatelessWidget {
         }
         final data = snap.data;
         if (data == null) return const Center(child: CircularProgressIndicator());
-        final (rideList, resultList) = data;
+        final rideList = data.rides;
         final ftp = profile.ftpSetting;
         final ctl = ftp <= 0
             ? null
@@ -1021,13 +1031,29 @@ class _GoalTab extends StatelessWidget {
         return _GoalView(
           profile: profile,
           ctl: ctl,
-          results: resultList,
+          results: data.results,
+          prefs: data.prefs,
+          training: data.training,
           today: today,
           color: color,
         );
       },
     );
   }
+}
+
+class _GoalData {
+  const _GoalData({
+    required this.rides,
+    required this.results,
+    this.prefs,
+    this.training,
+  });
+
+  final List<Ride> rides;
+  final List<RandoResult> results;
+  final RandoGoalPrefs? prefs; // 폰에 저장한 랜도너 목표
+  final TrainingGoal? training; // 웹의 FTP 훈련 목표
 }
 
 class _GoalView extends StatefulWidget {
@@ -1037,11 +1063,15 @@ class _GoalView extends StatefulWidget {
     required this.results,
     required this.today,
     required this.color,
+    this.prefs,
+    this.training,
   });
 
   final PowerProfile profile;
   final double? ctl;
   final List<RandoResult> results;
+  final RandoGoalPrefs? prefs;
+  final TrainingGoal? training;
   final DateTime today;
   final Color color;
 
@@ -1050,8 +1080,14 @@ class _GoalView extends StatefulWidget {
 }
 
 class _GoalViewState extends State<_GoalView> {
-  RandoGoal _goal = RandoGoal.b1200;
-  late double _rest = _goal.defaultRestHours;
+  // 저장해 둔 목표가 있으면 그걸로 시작
+  late RandoGoal _goal = widget.prefs?.goal ?? RandoGoal.b1200;
+  late double _rest = widget.prefs?.restHours ?? _goal.defaultRestHours;
+  late DateTime? _event = widget.prefs?.event;
+
+  // 바꿀 때마다 폰에 저장 (다음에 열면 그대로)
+  void _save() =>
+      RandoGoalPrefs(goal: _goal, restHours: _rest, event: _event).save();
 
   static const _statusStyle = {
     CheckStatus.met: ('달성', Color(0xFF34D399)),
@@ -1090,10 +1126,13 @@ class _GoalViewState extends State<_GoalView> {
                 selected: g == goal,
                 showCheckmark: false,
                 selectedColor: color.withValues(alpha: 0.3),
-                onSelected: (_) => setState(() {
-                  _goal = g;
-                  _rest = g.defaultRestHours;
-                }),
+                onSelected: (_) {
+                  setState(() {
+                    _goal = g;
+                    _rest = g.defaultRestHours;
+                  });
+                  _save();
+                },
               ),
           ],
         ),
@@ -1126,6 +1165,7 @@ class _GoalViewState extends State<_GoalView> {
                 divisions: (maxRest * 2).round(),
                 activeColor: color,
                 onChanged: (v) => setState(() => _rest = v),
+                onChangeEnd: (_) => _save(),
               ),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -1156,6 +1196,23 @@ class _GoalViewState extends State<_GoalView> {
             ],
           ),
         ),
+        if (widget.training case final t?) ...[
+          const SizedBox(height: 12),
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('웹에 잡아 둔 훈련 목표 (${t.focus})', style: TextStyle(color: muted, fontSize: 12)),
+                const SizedBox(height: 4),
+                Text(t.summary, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                if (t.notes?.isNotEmpty == true) ...[
+                  const SizedBox(height: 4),
+                  Text(t.notes!, style: TextStyle(color: muted, fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 20),
         Row(
           children: [
@@ -1180,6 +1237,13 @@ class _GoalViewState extends State<_GoalView> {
                 restHours: _rest,
                 checks: checks,
                 today: widget.today,
+                initialEvent: _event,
+                trainingGoal: widget.training,
+                // 코칭 화면에서 고른 대회 시기도 저장
+                onEventChanged: (e) {
+                  _event = e;
+                  _save();
+                },
               ),
             ),
           ),

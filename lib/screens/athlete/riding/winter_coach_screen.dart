@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../models/athlete_section.dart';
 import '../../../models/coach_prompt.dart';
 import '../../../models/rando_goal.dart';
+import '../../../models/training_goal.dart';
 import '../../../services/api_client.dart';
 import '../../../services/athlete_coach_api.dart';
 import '../../../widgets/admin_login_dialog.dart';
@@ -17,6 +18,9 @@ class WinterCoachScreen extends StatefulWidget {
     required this.checks,
     required this.today,
     this.api,
+    this.initialEvent,
+    this.trainingGoal,
+    this.onEventChanged,
   });
 
   final RandoGoal goal;
@@ -24,6 +28,9 @@ class WinterCoachScreen extends StatefulWidget {
   final List<TargetCheck> checks;
   final DateTime today;
   final AthleteCoachApi? api;
+  final DateTime? initialEvent; // 저장해 둔 대회 시기 (없으면 다음 3월)
+  final TrainingGoal? trainingGoal; // 웹의 FTP 훈련 목표, 있으면 질문에 같이
+  final ValueChanged<DateTime>? onEventChanged;
 
   @override
   State<WinterCoachScreen> createState() => _WinterCoachScreenState();
@@ -49,7 +56,13 @@ class _WinterCoachScreenState extends State<WinterCoachScreen> {
   static final _color = AthleteSection.riding.color;
 
   late final AthleteCoachApi _api = widget.api ?? AthleteCoachApi();
-  late DateTime _event = nextMarch(widget.today);
+  // 저장해 둔 대회 시기가 고를 수 있는 범위(다음 달 ~ 12개월 뒤)에 있으면 그걸로, 아니면 다음 3월
+  late DateTime _event = () {
+    final e = widget.initialEvent;
+    final t = widget.today;
+    final first = DateTime(t.year, t.month + 1), last = DateTime(t.year, t.month + 12);
+    return e != null && !e.isBefore(first) && !e.isAfter(last) ? e : nextMarch(t);
+  }();
   final Set<CoachFocus> _focus = {...CoachFocus.values};
   final List<CoachMessage> _messages = [];
   final _input = TextEditingController();
@@ -71,6 +84,7 @@ class _WinterCoachScreenState extends State<WinterCoachScreen> {
     event: _event,
     focus: _focus,
     today: widget.today,
+    trainingGoal: widget.trainingGoal,
   );
 
   // 질문 하나를 붙여 보내고 답을 받음. 로그인이 필요하면 한 번 로그인 후 다시
@@ -189,7 +203,11 @@ class _WinterCoachScreenState extends State<WinterCoachScreen> {
             for (final m in months)
               DropdownMenuItem(value: m, child: Text('${m.year}년 ${m.month}월')),
           ],
-          onChanged: (m) => setState(() => _event = m ?? _event),
+          onChanged: (m) {
+            if (m == null) return;
+            setState(() => _event = m);
+            widget.onEventChanged?.call(m);
+          },
         ),
         const SizedBox(height: 20),
         Text('같이 봐 줄 것', style: TextStyle(color: muted, fontSize: 12)),

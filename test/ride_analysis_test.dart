@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lifemetrics_app/models/power_profile.dart';
 import 'package:lifemetrics_app/models/rando_goal.dart';
+import 'package:lifemetrics_app/models/rando_goal_prefs.dart';
+import 'package:lifemetrics_app/models/training_goal.dart';
 import 'package:lifemetrics_app/models/randonneuring.dart';
 import 'package:lifemetrics_app/models/ride.dart';
 import 'package:lifemetrics_app/models/training_load.dart';
@@ -101,6 +104,47 @@ Ride ride(DateTime start, double? power, int seconds) => Ride(
 );
 
 void main() {
+  // 랜도너 목표 탭이 고른 값을 폰에 저장함
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('RandoGoalPrefs: 저장 → 다시 읽기, 이상한 값은 무시', () async {
+    expect(await RandoGoalPrefs.load(), isNull);
+    await const RandoGoalPrefs(
+      goal: RandoGoal.b600,
+      restHours: 6.5,
+      event: null,
+    ).copyWith(event: DateTime(2027, 4, 15)).save();
+    final p = await RandoGoalPrefs.load();
+    expect(p!.goal, RandoGoal.b600);
+    expect(p.restHours, 6.5);
+    expect(p.event, DateTime(2027, 4));
+
+    SharedPreferences.setMockInitialValues({'rando_goal_prefs': '{"distanceKm":250}'});
+    expect(await RandoGoalPrefs.load(), isNull);
+    SharedPreferences.setMockInitialValues({'rando_goal_prefs': '{"distanceKm":200,"restHours":99}'});
+    expect((await RandoGoalPrefs.load())!.restHours, closeTo(13.5 * 0.4, 1e-9)); // 슬라이더 끝으로
+  });
+
+  test('TrainingGoal.fromView', () {
+    expect(TrainingGoal.fromView({'goal': null}), isNull);
+    final g = TrainingGoal.fromView({
+      'goal': {
+        'focus': 'FTP',
+        'startDate': '2026-12-01',
+        'targetDate': '2027-03-01',
+        'weeklyHours': 6.0,
+        'startFtp': 210,
+        'targetFtp': 230,
+        'startWeight': 84.5,
+        'targetWeight': 78.0,
+        'targetCadence': 90,
+        'notes': ' 로라방 주 2회 ',
+      },
+    })!;
+    expect(g.summary, 'FTP 210→230W · 체중 84.5→78kg · 케이던스 90rpm · 주 6시간 · 2027-03-01 까지');
+    expect(g.notes, '로라방 주 2회');
+  });
+
   test('PowerProfile.fromJson', () {
     final p = PowerProfile.fromJson(profileJson());
     expect(p.rideCount, 42);

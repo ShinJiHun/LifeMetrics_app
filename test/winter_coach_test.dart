@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 
 import 'package:lifemetrics_app/models/coach_prompt.dart';
 import 'package:lifemetrics_app/models/rando_goal.dart';
+import 'package:lifemetrics_app/models/training_goal.dart';
 import 'package:lifemetrics_app/screens/athlete/riding/winter_coach_screen.dart';
 import 'package:lifemetrics_app/services/athlete_coach_api.dart';
 
@@ -61,6 +62,23 @@ void main() {
     expect(ridingOnly, contains('1.5시간'));
     expect(ridingOnly, isNot(contains('식단 · 웨이트:')));
     expect(ridingOnly, contains('2. 동계 계획'));
+    expect(ridingOnly, isNot(contains('웹에 잡아 둔 훈련 목표')));
+
+    final withGoal = winterCoachPrompt(
+      goal: RandoGoal.b1200,
+      restHours: 20,
+      checks: _checks,
+      event: DateTime(2027, 3),
+      focus: {CoachFocus.riding},
+      today: DateTime(2026, 11, 30),
+      trainingGoal: TrainingGoal(
+        focus: 'FTP',
+        targetDate: DateTime(2027, 3, 1),
+        targetFtp: 230,
+        startFtp: 210,
+      ),
+    );
+    expect(withGoal, contains('웹에 잡아 둔 훈련 목표(FTP): FTP 210→230W · 2027-03-01 까지'));
   });
 
   testWidgets('동계 코칭: 질문 보내고 이어서 묻기', (tester) async {

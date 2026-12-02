@@ -1,4 +1,5 @@
 import 'rando_goal.dart';
+import 'training_goal.dart';
 
 // 동계 코칭에서 무엇을 봐 달라고 할지
 enum CoachFocus {
@@ -26,6 +27,7 @@ String winterCoachPrompt({
   required DateTime event,
   required Set<CoachFocus> focus,
   required DateTime today,
+  TrainingGoal? trainingGoal,
 }) {
   final weeks = (DateTime(event.year, event.month).difference(today).inDays / 7)
       .floor()
@@ -44,7 +46,12 @@ String winterCoachPrompt({
   final b = StringBuffer()
     ..writeln('${event.year}년 ${event.month}월 ${goal.distanceKm}km 브레베(제한 ${goal.limitLabel})를 목표로 '
         '이번 겨울 동계 시즌을 준비하려고 해요. 오늘은 ${today.year}년 ${today.month}월 ${today.day}일이고 대회까지 약 $weeks주 남았어요.')
-    ..writeln('쉬는 시간(수면 · 보급)을 $rest시간으로 잡으면 평균 주행 속도 $speed km/h 가 필요해요.')
+    ..writeln('쉬는 시간(수면 · 보급)을 $rest시간으로 잡으면 평균 주행 속도 $speed km/h 가 필요해요.');
+  if (trainingGoal != null) {
+    b.writeln('웹에 잡아 둔 훈련 목표(${trainingGoal.focus}): ${trainingGoal.summary}'
+        '${trainingGoal.notes?.isNotEmpty == true ? ' — 메모: ${trainingGoal.notes}' : ''}');
+  }
+  b
     ..writeln()
     ..writeln('앱이 계산한 목표 대비 내 기록 (목표치는 앱이 정한 참고값):');
   for (final c in checks) {

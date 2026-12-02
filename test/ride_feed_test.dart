@@ -64,6 +64,14 @@ void main() {
     expect(decodePolyline('_p~iF'), isEmpty); // 경도 없이 끊긴 입력
   });
 
+  test('따릉이는 서버가 붙인 자전거 대신 따릉이', () {
+    expect(Ride.fromJson(ride(1, '2026-11-30T08:00:00Z')).bikeLabel, 'GTR PRO TE');
+    expect(
+      Ride.fromJson(ride(2, '2026-11-30T08:00:00Z', rideType: 'DDAREUNGI')).bikeLabel,
+      '따릉이',
+    );
+  });
+
   test('Ride.title: 이름 없으면 출발 시간대', () {
     Ride at(int hour, [String? name]) =>
         Ride(id: 1, startTime: DateTime(2026, 9, 20, hour), name: name);

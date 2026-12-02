@@ -88,7 +88,10 @@ class Ride {
     avgHeartRate: (json['avgHeartRate'] as num?)?.toDouble(),
     calories: (json['calories'] as num?)?.toInt(),
     relativeEffort: (json['relativeEffort'] as num?)?.toInt(),
-    bikeLabel: (json['gearContext'] as Map?)?['bikeLabel'] as String?,
+    // 따릉이는 내 자전거가 아님. 예전 서버는 그 시점 주력 자전거를 붙여 줘서 앱에서 덮어씀
+    bikeLabel: json['rideType'] == RideType.ddareungi.code
+        ? '따릉이'
+        : (json['gearContext'] as Map?)?['bikeLabel'] as String?,
     rideType: RideType.fromCode(json['rideType'] as String?),
     polyline: json['polyline'] as String?,
   );

@@ -6,6 +6,7 @@ import '../../../services/api_client.dart';
 import '../../../services/ride_api.dart';
 import '../../../services/ride_store.dart';
 import '../../../utils/format.dart';
+import 'ddareungi_strava_screen.dart';
 import 'ride_detail_screen.dart';
 import 'ride_route_map.dart';
 
@@ -102,6 +103,16 @@ class _RideFeedScreenState extends State<RideFeedScreen> {
     }
   }
 
+  // Strava 따릉이 가져오기. 저장한 게 있으면 피드를 서버와 다시 맞춤
+  Future<void> _openStravaImport() async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const DdareungiStravaScreen()),
+    );
+    if (saved != true || !mounted) return;
+    // 가져온 기록이 최근 라이딩보다 예전 날짜일 수 있어(증분 범위 밖) 캐시는 전체로 다시 맞춤
+    await (_store != null ? _loadCached(full: true) : _load());
+  }
+
   // 다음 페이지를 이어 붙임. 실패하면 더 받지 않고 끝에 안내만
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore || _rides == null) return;
@@ -138,6 +149,11 @@ class _RideFeedScreenState extends State<RideFeedScreen> {
         foregroundColor: Colors.white,
         title: const Text('라이딩 기록'),
         actions: [
+          IconButton(
+            tooltip: 'Strava 따릉이 가져오기',
+            onPressed: _openStravaImport,
+            icon: const Icon(Icons.pedal_bike),
+          ),
           if (_store != null)
             IconButton(
               tooltip: '전체 다시 받기',

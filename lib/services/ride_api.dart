@@ -2,6 +2,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/ride.dart';
 import '../models/ride_detail.dart';
+import '../models/ride_pacing.dart';
 import 'api_client.dart';
 
 // 백엔드 /api/activity
@@ -69,6 +70,16 @@ class RideApi {
 
   Future<RideDetail> fetchDetail(int id) async => RideDetail.fromJson(
     await getJson(_client, '/api/activity/$id/summary') as Map<String, dynamic>,
+  );
+
+  // 페이싱 점검용 거리 구간별 속도 · 파워 · 심박과 FTP (서버가 1초 기록으로 계산해서 조금 걸림)
+  Future<RidePacingData> fetchPacing(int id) async => RidePacingData.fromJson(
+    await getJson(
+          _client,
+          '/api/activity/$id/analytics',
+          timeout: const Duration(seconds: 30),
+        )
+        as Map<String, dynamic>,
   );
 
   // 지나간 구간 기록, 지나간 순서대로

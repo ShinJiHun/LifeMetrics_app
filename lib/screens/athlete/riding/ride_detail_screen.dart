@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import '../../../models/athlete_section.dart';
 import '../../../models/ride.dart';
 import '../../../models/ride_detail.dart';
+import '../../../models/ride_pacing.dart';
 import '../../../services/api_client.dart';
 import '../../../services/ride_api.dart';
 import '../../../utils/format.dart';
 import 'ride_feed_screen.dart';
+import 'ride_pacing_card.dart';
 import 'ride_route_map.dart';
 
 // 라이딩 상세: 경로 지도 → 제목 → 전체 기록 → AI 분석 → 구간 기록.
@@ -32,6 +34,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
   RideAnalysis? _analysis;
   bool _analysisLoaded = false;
   List<RideSegment>? _segments;
+  PacingReport? _pacing; // 파워 · FTP 가 있는 1시간 이상 라이딩만
 
   @override
   void initState() {
@@ -49,6 +52,10 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
         });
       }
     });
+    _api.fetchPacing(id).then((d) {
+      final r = PacingReport.from(d);
+      if (mounted && r != null) setState(() => _pacing = r);
+    }, onError: (Object _) {});
     _api.fetchSegments(id).then((s) => s, onError: (_) => <RideSegment>[]).then(
       (s) {
         if (mounted) setState(() => _segments = s);
@@ -109,6 +116,10 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                     child: Center(child: CircularProgressIndicator()),
                   ),
                 },
+                if (_pacing case final p?) ...[
+                  const SizedBox(height: 24),
+                  RidePacingCard(report: p, color: _color),
+                ],
                 if (_analysis case final a?) ...[
                   const SizedBox(height: 24),
                   _AnalysisCard(analysis: a, color: _color),

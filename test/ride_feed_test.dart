@@ -215,6 +215,7 @@ void main() {
           'avgCadence': 54.2,
           'weather': {'temperature': 10.5, 'windSpeed': 0.3},
         },
+        '/api/activity/7/analytics' => {'streams': []},
         '/api/activity/7/segments' => [
           {
             'effortId': 11513,

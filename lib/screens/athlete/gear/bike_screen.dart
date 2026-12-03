@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../models/athlete_section.dart';
 import '../../../models/bike.dart';
 import '../../../models/ddareungi_stats.dart';
+import '../../../models/gear_map.dart';
 import '../../../models/ride.dart';
 import '../../../services/api_client.dart';
 import '../../../services/bike_api.dart';
@@ -10,6 +11,7 @@ import '../../../services/ride_store.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/status_message.dart';
 import 'bike_fit_form_screen.dart';
+import 'gear_map_screen.dart';
 
 // 장비 기록 > 내 자전거: 쓰는 자전거 → 공용 자전거(따릉이) → 은퇴한 자전거 순.
 // 자전거를 누르면 사양 · 누적 · 기어 사용 · 피팅
@@ -408,6 +410,25 @@ class _BikeDetailScreenState extends State<BikeDetailScreen> {
             ),
             (final List<GearUsage> g, _) => _GearPanel(usage: g, color: color),
           },
+          if (_gears != null || _gearError != null)
+            if (GearMap.of(b, _gears ?? const []) case final map?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => GearMapScreen(title: b.name, map: map, color: color),
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: color,
+                    side: BorderSide(color: color.withValues(alpha: 0.6)),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  icon: const Icon(Icons.settings_suggest_outlined),
+                  label: const Text('기어 지도 · 상황별 추천 기어'),
+                ),
+              ),
           const _Title('피팅'),
           switch (_fits) {
             null => const Padding(

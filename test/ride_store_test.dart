@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:lifemetrics_app/services/api_client.dart';
 import 'package:lifemetrics_app/services/power_api.dart';
 import 'package:lifemetrics_app/services/ride_api.dart';
 import 'package:lifemetrics_app/services/ride_store.dart';
@@ -177,6 +178,34 @@ void main() {
     now = now.add(const Duration(hours: 13));
     expect(await s.profileStale(), isTrue);
     await s.close();
+  });
+
+  test('freshRides: 서버와 맞춘 뒤 읽고, 서버가 안 되면 저장된 것으로', () async {
+    final s = store();
+    server.add(4, '2026-11-30T07:00:00');
+    expect((await s.freshRides(since: DateTime(2026, 11, 30))).map((r) => r.id), [4]);
+
+    // 서버가 죽어도 저장된 기록으로
+    final down = RideStore(
+      dbFactory: databaseFactoryFfi,
+      dbPath: p.join(dir.path, 'cache.db'),
+      rideApi: RideApi(client: MockClient((_) async => http.Response('down', 503))),
+      server: 'dev',
+      now: () => now.add(const Duration(hours: 1)),
+    );
+    await s.close();
+    expect((await down.freshRides()).length, 4);
+    await down.close();
+
+    // 저장된 것도 없으면 오류 그대로
+    final empty = RideStore(
+      dbFactory: databaseFactoryFfi,
+      dbPath: p.join(dir.path, 'cache.db'),
+      rideApi: RideApi(client: MockClient((_) async => http.Response('down', 503))),
+      server: 'prod',
+    );
+    await expectLater(empty.freshRides(), throwsA(isA<ApiException>()));
+    await empty.close();
   });
 
   test('ridesOrSync: 비어 있으면 먼저 받음', () async {

@@ -6,6 +6,7 @@ import '../models/ride.dart';
 import '../utils/format.dart';
 import 'health_service.dart';
 import 'ride_api.dart';
+import 'ride_store.dart';
 
 // 홈 화면 위젯 (안드로이드 LifeMetricsWidgetProvider): 오늘 걸음 · 이번 주 라이딩 · 최근 체중.
 // 앱을 켤 때와 한 시간마다(WorkManager) 숫자를 모아 위젯 저장소에 넣고 위젯을 다시 그리게 함.
@@ -60,7 +61,17 @@ class HomeWidgetService {
       debugPrint('위젯: 체중 못 읽음 $e');
     }
     try {
-      final list = await (rides ?? RideApi()).fetchRides(page: 0, size: 20);
+      // 폰 캐시(새 기록만 받아 덧붙임). rides 를 주면(테스트) 서버에서 바로.
+      // 백그라운드에서 캐시를 못 열면 예전처럼 서버에서 최근 20개
+      final monday = DateTime(t.year, t.month, t.day - (t.weekday - 1));
+      final List<Ride> list;
+      if (rides != null) {
+        list = await rides.fetchRides(page: 0, size: 20);
+      } else {
+        list = await RideStore.shared
+            .freshRides(since: monday)
+            .catchError((Object _) => RideApi().fetchRides(page: 0, size: 20));
+      }
       values['ride'] = '${weekRideKm(list, t).toStringAsFixed(1)} km';
     } catch (e) {
       debugPrint('위젯: 라이딩 못 읽음 $e');

@@ -7,17 +7,25 @@ import 'api_client.dart';
 import 'diary_api.dart';
 import 'fitness_api.dart';
 import 'ride_api.dart';
+import 'ride_store.dart';
 
 // 하루 동안 있었던 일을 페르소나별 데이터에서 모음.
 // 지금은 애슬리트(운동 기록 · 라이딩)와 인간(하루 일기)이 서버에 있고, 개발자 · 증권은 연동 준비 중
 class DailyEventSource {
-  DailyEventSource({FitnessApi? fitness, RideApi? rides, DiaryApi? diary})
-    : _fitness = fitness ?? FitnessApi(),
-      _rides = rides ?? RideApi(),
-      _diary = diary ?? DiaryApi();
+  // rides 를 주면(테스트) 캐시 없이 서버에서 바로, 아니면 폰 캐시(RideStore)
+  DailyEventSource({
+    FitnessApi? fitness,
+    RideApi? rides,
+    DiaryApi? diary,
+    RideStore? store,
+  }) : _store = store ?? (rides == null ? RideStore.shared : null),
+       _fitness = fitness ?? FitnessApi(),
+       _rides = rides ?? RideApi(),
+       _diary = diary ?? DiaryApi();
 
   final FitnessApi _fitness;
   final RideApi _rides;
+  final RideStore? _store;
   final DiaryApi _diary;
 
   Future<DayEvents> load(DateTime day) async {
@@ -72,7 +80,9 @@ class DailyEventSource {
   }
 
   Future<List<DayEvent>> _rideEvents(DateTime day) async {
-    final rides = await _rides.fetchRides();
+    final rides = _store != null
+        ? await _store.freshRides(since: DateTime(day.year, day.month, day.day))
+        : await _rides.fetchRides();
     return [
       for (final r in rides)
         if (_sameDay(r.startTime, day))

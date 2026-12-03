@@ -12,6 +12,7 @@ import '../../../services/cut_planner.dart';
 import '../../../services/fitness_api.dart';
 import '../../../services/health_service.dart';
 import '../../../services/ride_api.dart';
+import '../../../services/ride_store.dart';
 import '../../../services/workout_recommender.dart';
 import '../../../utils/format.dart';
 import 'cut_plan_view.dart';
@@ -25,6 +26,7 @@ class WorkoutRecommendScreen extends StatefulWidget {
     this.api,
     this.bodyApi,
     this.rideApi,
+    this.rideStore,
     this.health,
     this.now,
   });
@@ -32,6 +34,8 @@ class WorkoutRecommendScreen extends StatefulWidget {
   final FitnessApi? api;
   final BodyApi? bodyApi; // 감량: 인바디 · 목표 · 기초대사량
   final RideApi? rideApi; // 감량: 오늘 따릉이
+  // 폰 캐시. rideApi 를 주면(테스트) 캐시 없이 서버에서 바로
+  final RideStore? rideStore;
   final HealthService? health; // 감량: 오늘 걸음 · 활동 칼로리 · 식사
   final DateTime? now; // 테스트에서 '오늘' 고정용
 
@@ -45,6 +49,8 @@ class _WorkoutRecommendScreenState extends State<WorkoutRecommendScreen> {
   late final FitnessApi _api = widget.api ?? FitnessApi();
   late final BodyApi _bodyApi = widget.bodyApi ?? BodyApi();
   late final RideApi _rideApi = widget.rideApi ?? RideApi();
+  late final RideStore? _rideStore =
+      widget.rideStore ?? (widget.rideApi == null ? RideStore.shared : null);
   late final HealthService _health = widget.health ?? HealthService();
 
   static const _lossKey = 'cut_monthly_loss_kg';
@@ -195,7 +201,7 @@ class _WorkoutRecommendScreenState extends State<WorkoutRecommendScreen> {
 
     final (health, rides) = await (
       _readHealth(),
-      _rideApi.fetchRides().then<List<Ride>>(
+      (_rideStore?.freshRides(since: today) ?? _rideApi.fetchRides()).then<List<Ride>>(
         (r) => r,
         onError: (_) => <Ride>[],
       ),

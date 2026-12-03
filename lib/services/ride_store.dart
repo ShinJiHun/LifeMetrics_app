@@ -110,6 +110,17 @@ class RideStore {
     return rides(since: since);
   }
 
+  // 서버와 먼저 맞춘 뒤(새 기록만 받으니 보통 금방) 저장된 기록을 읽음.
+  // 서버에 못 붙으면 저장된 것으로 — 저장된 게 하나도 없을 때만 ApiException
+  Future<List<Ride>> freshRides({DateTime? since}) async {
+    try {
+      await sync();
+    } on ApiException {
+      if (await count() == 0) rethrow;
+    }
+    return rides(since: since);
+  }
+
   // 마지막으로 서버와 맞춘 시각 (없으면 null)
   Future<DateTime?> lastSyncedAt() async {
     final meta = await _getKv('rides_sync');

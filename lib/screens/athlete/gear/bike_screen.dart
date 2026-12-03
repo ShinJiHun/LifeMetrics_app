@@ -417,7 +417,7 @@ class _BikeDetailScreenState extends State<BikeDetailScreen> {
                 child: OutlinedButton.icon(
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => GearMapScreen(title: b.name, map: map, color: color),
+                      builder: (_) => GearMapScreen(title: b.name, map: map, color: color, bikeId: b.id),
                     ),
                   ),
                   style: OutlinedButton.styleFrom(

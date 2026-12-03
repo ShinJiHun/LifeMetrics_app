@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lifemetrics_app/models/bike.dart';
 import 'package:lifemetrics_app/models/gear_map.dart';
@@ -45,7 +46,8 @@ void main() {
     expect(m.zone(50, 17), GearZone.tail);
     expect(m.zone(50, 15), GearZone.down);
     expect(m.zone(34, 12), GearZone.avoid);
-    expect(m.zone(50, 27), GearZone.avoid);
+    expect(m.zone(50, 30), GearZone.avoid);
+    expect(m.zone(50, 27), GearZone.cruise); // 양 끝 2장만 피함 — 50×27 은 85rpm 에 약 20km/h
     expect(m.zone(50, 24), GearZone.cruise);
 
     expect(m.frontPosition(34), 1);
@@ -57,6 +59,17 @@ void main() {
     expect(m.bestFor(16), (34, 24));
     expect(m.bestFor(22), (34, 17));
     expect(m.bestFor(33), (50, 17));
+
+    // 평지 체인링 선택: 그 체인링으로 78~98rpm 이 나오면 그쪽, 아니면 전체에서
+    expect(m.flatFront, 50); // 평지 50T 2시간 > 34T 1시간
+    expect(m.bestFor(22, prefer: 50), (50, 27));
+    expect(m.bestFor(26, prefer: 50), (50, 21));
+    expect(m.bestFor(22, prefer: 34), (34, 17));
+    expect(m.bestFor(10, prefer: 50), (34, 34));
+    final (light, heavy, v1, v2) = m.flatRange(50)!;
+    expect((light, heavy), (27, 19));
+    expect(v1, closeTo(20.2, 0.1));
+    expect(v2, closeTo(28.7, 0.1));
 
     expect(m.flatLowShare, closeTo(0.5, 1e-9));
     expect(m.topFlat().first.$1, (50, 17));
@@ -70,17 +83,26 @@ void main() {
     expect(GearMap.of(const Bike(id: 3, name: '빈 자전거'), const []), isNull);
   });
 
-  testWidgets('기어 지도 화면: 순항 기본 · 상황 칩 · 평지 습관', (tester) async {
+  testWidgets('기어 지도 화면: 평지 체인링 선택 · 상황 칩 · 평지 습관', (tester) async {
+    SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.6;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.dark(),
-        home: GearMapScreen(title: 'GTR PRO TE', map: GearMap.of(_gusto, _usage)!, color: Colors.teal),
+        home: GearMapScreen(title: 'GTR PRO TE', map: GearMap.of(_gusto, _usage)!, color: Colors.teal, bikeId: 6),
       ),
     );
     await tester.pumpAndSettle();
+    // 평지에서 아우터를 더 많이 써서 아우터 위주로 시작
+    expect(find.text('50 × 27'), findsOneWidget);
+    expect(find.text('93 rpm'), findsOneWidget);
+    expect(find.text('평지는 50×27~19T · 85rpm 에 20~29km/h. 이 범위를 벗어나면 다른 체인링으로 바꿔요.'), findsOneWidget);
+
+    await tester.tap(find.text('평지 이너(34T) 위주'));
+    await tester.pumpAndSettle();
+    expect((await SharedPreferences.getInstance()).getInt('gear_map_flat_front_6'), 34);
     expect(find.text('34 × 17'), findsOneWidget);
     expect(find.text('86 rpm'), findsOneWidget);
     expect(find.text('가민 표시: 앞 1 · 뒤 7 (뒤는 가장 큰 톱니가 1)'), findsOneWidget);

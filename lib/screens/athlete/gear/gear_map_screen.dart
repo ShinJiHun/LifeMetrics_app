@@ -1,15 +1,23 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../models/gear_map.dart';
 import '../../../utils/format.dart';
 
 // 내 자전거 > 기어 지도: 체인링 · 카세트 위치, 상황 구간, 속도별 케이던스, 실제 평지 기어 습관
 class GearMapScreen extends StatefulWidget {
-  const GearMapScreen({super.key, required this.title, required this.map, required this.color});
+  const GearMapScreen({
+    super.key,
+    required this.title,
+    required this.map,
+    required this.color,
+    this.bikeId,
+  });
 
   final String title;
+  final int? bikeId; // 평지 체인링 선택을 자전거마다 저장
   final GearMap map;
   final Color color;
 
@@ -29,24 +37,49 @@ class _GearMapScreenState extends State<GearMapScreen> {
 
   late int _front;
   late int _rear;
+  late int _flatFront; // 평지에서 주로 쓸 체인링
   double _kmh = 22;
 
   GearMap get _m => widget.map;
 
+  String get _prefKey => 'gear_map_flat_front_${widget.bikeId ?? widget.title}';
+
   @override
   void initState() {
     super.initState();
-    final (f, r) = _m.bestFor(_kmh);
+    _flatFront = _m.flatFront;
+    _pick(_kmh);
+    _loadPref();
+  }
+
+  Future<void> _loadPref() async {
+    try {
+      final saved = (await SharedPreferences.getInstance()).getInt(_prefKey);
+      if (saved != null && _m.fronts.contains(saved) && saved != _flatFront && mounted) {
+        setState(() {
+          _flatFront = saved;
+          _pick(_kmh);
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _setFlatFront(int f) {
+    setState(() {
+      _flatFront = f;
+      _pick(_kmh);
+    });
+    SharedPreferences.getInstance().then((p) => p.setInt(_prefKey, f), onError: (Object _) => false);
+  }
+
+  void _pick(double kmh) {
+    final (f, r) = _m.bestFor(kmh, prefer: _flatFront);
+    _kmh = kmh;
     _front = f;
     _rear = r;
   }
 
-  void _preset(double kmh) => setState(() {
-    final (f, r) = _m.bestFor(kmh);
-    _kmh = kmh;
-    _front = f;
-    _rear = r;
-  });
+  void _preset(double kmh) => setState(() => _pick(kmh));
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +104,29 @@ class _GearMapScreenState extends State<GearMapScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
+          if (m.fronts.length > 1) ...[
+            SegmentedButton<int>(
+              showSelectedIcon: false,
+              segments: [
+                for (final f in m.fronts.reversed)
+                  ButtonSegment(
+                    value: f,
+                    label: Text('평지 ${f == m.fronts.last ? '이너' : '아우터'}(${f}T) 위주'),
+                  ),
+              ],
+              selected: {_flatFront},
+              onSelectionChanged: (s) => _setFlatFront(s.first),
+            ),
+            if (m.flatRange(_flatFront) case (final light, final heavy, final v1, final v2)) ...[
+              const SizedBox(height: 6),
+              Text(
+                '평지는 $_flatFront×$light~${heavy}T · 85rpm 에 ${v1.round()}~${v2.round()}km/h. '
+                '이 범위를 벗어나면 다른 체인링으로 바꿔요.',
+                style: TextStyle(color: muted, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 10),
+          ],
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -176,9 +232,15 @@ class _GearMapScreenState extends State<GearMapScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      low >= 0.3
-                          ? '같은 속도에서 뒤를 1~2단 가볍게(큰 톱니 쪽으로) 넣어 보세요.'
-                          : '평지에서는 가볍게 잘 돌리고 있어요.',
+                      low < 0.3
+                          ? '평지에서는 가볍게 잘 돌리고 있어요.'
+                          : switch (m.flatRange(_flatFront)) {
+                              (final light, final heavy, final v1, _) =>
+                                '같은 속도에서 뒤를 1~2단 가볍게(큰 톱니 쪽으로) 넣어 보세요. '
+                                    '$_flatFront 위주라면 뒤 $light~${heavy}T, '
+                                    '${v1.round()}km/h 아래로 느려지면 ${_flatFront == m.fronts.first ? '이너로 내려요' : '뒤를 더 큰 톱니로'}.',
+                              null => '같은 속도에서 뒤를 1~2단 가볍게(큰 톱니 쪽으로) 넣어 보세요.',
+                            },
                       style: TextStyle(color: muted, fontSize: 12),
                     ),
                     const SizedBox(height: 12),

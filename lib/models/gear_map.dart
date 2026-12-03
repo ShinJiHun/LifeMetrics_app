@@ -136,12 +136,12 @@ class GearMap {
   int frontPosition(int front) => fronts.length - fronts.indexOf(front);
   int rearPosition(int rear) => rears.indexOf(rear) + 1;
 
-  // 크로스 체인: 작은 체인링 + 바깥 작은 톱니 2장, 큰 체인링 + 안쪽 큰 톱니 (12단 3장, 그 외 2장)
+  // 크로스 체인: 작은 체인링 + 가장 작은 톱니 2장, 큰 체인링 + 가장 큰 톱니 2장 (샵 미캐닉 기준)
   bool isCross(int front, int rear) {
     if (fronts.length < 2) return false;
     final i = rears.indexOf(rear);
     if (front == fronts.last) return i >= rears.length - 2;
-    if (front == fronts.first) return i < (rears.length >= 11 ? 3 : 2);
+    if (front == fronts.first) return i < 2;
     return false;
   }
 
@@ -156,11 +156,21 @@ class GearMap {
     return GearZone.down;
   }
 
-  // 상황별 대표 속도에 85~90rpm 에 가장 가까운 기어 (크로스 체인 제외)
-  (int, int) bestFor(double kmh) {
+  // 상황별 대표 속도에 85~90rpm 에 가장 가까운 기어 (크로스 체인 제외).
+  // prefer 체인링으로 78~98rpm 이 나오면 그쪽을 쓰고, 안 되면 (급경사 등) 전체에서 고름
+  (int, int) bestFor(double kmh, {int? prefer}) {
+    if (prefer != null && fronts.contains(prefer)) {
+      final p = _best(kmh, [prefer]);
+      final r = rpm(p.$1, p.$2, kmh);
+      if (r >= 78 && r <= 98) return p;
+    }
+    return _best(kmh, fronts);
+  }
+
+  (int, int) _best(double kmh, List<int> rings) {
     (int, int)? best;
     double bestD = double.infinity;
-    for (final f in fronts) {
+    for (final f in rings) {
       for (final r in rears) {
         if (isCross(f, r)) continue;
         final d = (rpm(f, r, kmh) - 88).abs();
@@ -174,6 +184,26 @@ class GearMap {
   }
 
   double get flatSec => use.values.fold(0, (s, u) => s + u.flatSec);
+
+  // 평지에서 더 많이 쓴 체인링 (기록이 없으면 큰 체인링)
+  int get flatFront {
+    final byFront = <int, double>{};
+    for (final e in use.entries) {
+      if (fronts.contains(e.key.$1)) byFront[e.key.$1] = (byFront[e.key.$1] ?? 0) + e.value.flatSec;
+    }
+    if (byFront.values.every((v) => v <= 0)) return fronts.first;
+    return byFront.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+  }
+
+  // 이 체인링으로 평지(85rpm 에 19~30km/h)를 탈 톱니 범위: (가벼운 톱니, 무거운 톱니, 느린 속도, 빠른 속도)
+  (int, int, double, double)? flatRange(int front) {
+    final cogs = [
+      for (final r in rears)
+        if (!isCross(front, r) && kmhAt(front, r) >= 19 && kmhAt(front, r) <= 30) r,
+    ];
+    if (cogs.isEmpty) return null;
+    return (cogs.first, cogs.last, kmhAt(front, cogs.first), kmhAt(front, cogs.last));
+  }
 
   // 평지에서 75rpm 미만이 되는 기어로 탄 시간 비율 (내리막 기어는 타력이 섞여서 뺌)
   double? get flatLowShare {

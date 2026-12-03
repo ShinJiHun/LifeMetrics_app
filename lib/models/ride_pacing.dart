@@ -1,3 +1,5 @@
+import 'knee_load.dart';
+
 // 장거리 페이싱 점검 (GET /api/activity/{id}/analytics 의 streams 로 계산).
 // 서버 streams 는 거리 구간(약 800개) 평균값이라, 구간마다 거리 ÷ 속도로 주행 시간을 쌓아
 // 시간대로 나눔. 멈춘 구간(속도 3km/h 미만)은 빼고, 페달을 안 돌린 구간(파워 0)은 넣음
@@ -18,11 +20,12 @@ class PacingPoint {
 }
 
 class RidePacingData {
-  const RidePacingData({required this.points, this.ftp, this.np});
+  const RidePacingData({required this.points, this.ftp, this.np, this.kneeLoad});
 
   final List<PacingPoint> points;
   final int? ftp; // 존 설정의 FTP
   final int? np;
+  final KneeLoad? kneeLoad; // 같은 응답의 무릎 부하 (케이던스 · FTP 없으면 null)
 
   factory RidePacingData.fromJson(Map<String, dynamic> j) => RidePacingData(
     points: [
@@ -31,6 +34,7 @@ class RidePacingData {
     ],
     ftp: ((j['zoneSetting'] as Map?)?['ftp'] as num?)?.toInt(),
     np: (j['normalizedPower'] as num?)?.toInt(),
+    kneeLoad: KneeLoad.fromJson(j['kneeLoad']),
   );
 }
 

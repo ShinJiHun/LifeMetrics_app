@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../../models/athlete_section.dart';
 import '../../../models/ride.dart';
 import '../../../models/ride_detail.dart';
+import '../../../models/knee_load.dart';
 import '../../../models/ride_pacing.dart';
 import '../../../services/api_client.dart';
 import '../../../services/ride_api.dart';
 import '../../../utils/format.dart';
 import 'ride_feed_screen.dart';
+import 'ride_knee_card.dart';
 import 'ride_pacing_card.dart';
 import 'ride_route_map.dart';
 
@@ -35,6 +37,7 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
   bool _analysisLoaded = false;
   List<RideSegment>? _segments;
   PacingReport? _pacing; // 파워 · FTP 가 있는 1시간 이상 라이딩만
+  KneeLoad? _knee; // 파워 · 케이던스 · FTP 가 있는 라이딩만
 
   @override
   void initState() {
@@ -54,7 +57,12 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
     });
     _api.fetchPacing(id).then((d) {
       final r = PacingReport.from(d);
-      if (mounted && r != null) setState(() => _pacing = r);
+      if (mounted && (r != null || d.kneeLoad != null)) {
+        setState(() {
+          _pacing = r;
+          _knee = d.kneeLoad;
+        });
+      }
     }, onError: (Object _) {});
     _api.fetchSegments(id).then((s) => s, onError: (_) => <RideSegment>[]).then(
       (s) {
@@ -119,6 +127,10 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                 if (_pacing case final p?) ...[
                   const SizedBox(height: 24),
                   RidePacingCard(report: p, color: _color),
+                ],
+                if (_knee case final k?) ...[
+                  const SizedBox(height: 24),
+                  RideKneeCard(knee: k, color: _color),
                 ],
                 if (_analysis case final a?) ...[
                   const SizedBox(height: 24),

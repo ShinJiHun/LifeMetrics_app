@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:lifemetrics_app/models/ddareungi_stats.dart';
 import 'package:lifemetrics_app/models/randonneuring.dart';
+import 'package:lifemetrics_app/models/ride.dart';
 import 'package:lifemetrics_app/screens/athlete/gear/bike_screen.dart';
 import 'package:lifemetrics_app/screens/athlete/riding/randonneuring_screen.dart';
 import 'package:lifemetrics_app/services/bike_api.dart';
@@ -85,6 +87,55 @@ void main() {
       expect(e('24').bucket, '기타');
       expect(e('').bucket, '기타');
     });
+  });
+
+  Ride ddareungi(int id, DateTime t, {double km = 4, int min = 20, int kcal = 100}) => Ride(
+    id: id,
+    startTime: t,
+    distanceMeters: km * 1000,
+    movingSeconds: min * 60,
+    calories: kcal,
+    rideType: RideType.ddareungi,
+  );
+
+  test('DdareungiStats: 따릉이만, 기간으로', () {
+    final rides = [
+      ddareungi(1, DateTime(2025, 12, 20)),
+      ddareungi(2, DateTime(2026, 3, 2), km: 5.5),
+      ddareungi(3, DateTime(2026, 11, 30, 8), km: 2.5, min: 12, kcal: 60),
+      Ride(id: 4, startTime: DateTime(2026, 11, 29), distanceMeters: 100000), // 내 자전거
+    ];
+    final all = DdareungiStats.of(rides);
+    expect(all.count, 3);
+    expect(all.km, closeTo(12, 1e-9));
+    expect(all.last, DateTime(2026, 11, 30, 8));
+    final year = DdareungiStats.of(rides, since: DateTime(2026));
+    expect(year.count, 2);
+    expect(year.km, closeTo(8, 1e-9));
+    expect(year.seconds, 32 * 60);
+    expect(year.calories, 160);
+    expect(DdareungiStats.of(const []).isEmpty, isTrue);
+  });
+
+  testWidgets('내 자전거: 따릉이가 있으면 공용 자전거 카드', (tester) async {
+    final client = MockClient((req) async => _json([
+      {'id': 6, 'name': 'GTR PRO TE', 'totalDistance': 1000.0, 'isRetired': false},
+    ]));
+    await _pump(
+      tester,
+      BikeListScreen(
+        api: BikeApi(client: client),
+        now: DateTime(2026, 12, 3),
+        loadRides: () async => [
+          ddareungi(1, DateTime(2025, 12, 20)),
+          ddareungi(2, DateTime(2026, 11, 30), km: 5.5),
+        ],
+      ),
+    );
+    expect(find.text('공용 자전거'), findsOneWidget);
+    expect(find.text('따릉이'), findsOneWidget);
+    expect(find.text('2026년 1회 · 마지막 11/30 · 전체 2회 9.5 km'), findsOneWidget);
+    expect(find.text('5.5 km'), findsOneWidget);
   });
 
   testWidgets('내 자전거: 목록 → 상세(누적 · 기어 사용 · 피팅)', (tester) async {

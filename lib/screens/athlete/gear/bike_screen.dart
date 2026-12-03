@@ -2,17 +2,24 @@ import 'package:flutter/material.dart';
 
 import '../../../models/athlete_section.dart';
 import '../../../models/bike.dart';
+import '../../../models/ddareungi_stats.dart';
+import '../../../models/ride.dart';
 import '../../../services/api_client.dart';
 import '../../../services/bike_api.dart';
+import '../../../services/ride_store.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/status_message.dart';
 import 'bike_fit_form_screen.dart';
 
-// 장비 기록 > 내 자전거: 쓰는 자전거 → 은퇴한 자전거 순. 누르면 사양 · 누적 · 기어 사용 · 피팅
+// 장비 기록 > 내 자전거: 쓰는 자전거 → 공용 자전거(따릉이) → 은퇴한 자전거 순.
+// 자전거를 누르면 사양 · 누적 · 기어 사용 · 피팅
 class BikeListScreen extends StatefulWidget {
-  const BikeListScreen({super.key, this.api});
+  const BikeListScreen({super.key, this.api, this.loadRides, this.now});
 
   final BikeApi? api;
+  // 따릉이 집계용 라이딩. 안 주면 폰 캐시, 단 api 만 주면(테스트) 따릉이 카드 없음
+  final Future<List<Ride>> Function()? loadRides;
+  final DateTime? now; // 테스트에서 '올해' 고정용
 
   @override
   State<BikeListScreen> createState() => _BikeListScreenState();
@@ -25,6 +32,12 @@ class _BikeListScreenState extends State<BikeListScreen> {
 
   List<Bike>? _bikes;
   String? _error;
+  // 따릉이는 자전거 목록과 따로 받아, 못 받아도 목록은 그대로 보여 줌
+  late final Future<List<Ride>>? _rides =
+      (widget.loadRides ??
+              (widget.api == null ? () => RideStore.shared.freshRides() : null))
+          ?.call()
+          .catchError((Object _) => <Ride>[]);
 
   @override
   void initState() {
@@ -85,6 +98,29 @@ class _BikeListScreenState extends State<BikeListScreen> {
             children: [
               for (final b in bikes.where((b) => !b.isRetired))
                 _BikeCard(bike: b, color: _color, onTap: () => _open(b)),
+              if (_rides case final rides?)
+                FutureBuilder<List<Ride>>(
+                  future: rides,
+                  builder: (context, snap) {
+                    final all = DdareungiStats.of(snap.data ?? const []);
+                    if (all.isEmpty) return const SizedBox.shrink();
+                    final now = widget.now ?? DateTime.now();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const _Title('공용 자전거'),
+                        _DdareungiCard(
+                          year: now.year,
+                          thisYear: DdareungiStats.of(
+                            snap.data!,
+                            since: DateTime(now.year),
+                          ),
+                          all: all,
+                        ),
+                      ],
+                    );
+                  },
+                ),
               if (bikes.any((b) => b.isRetired)) ...[
                 const _Title('은퇴한 자전거'),
                 for (final b in bikes.where((b) => b.isRetired))
@@ -173,6 +209,70 @@ class _BikeCard extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// 따릉이 이용: 올해 횟수 · 거리 · 시간 · 칼로리, 전체 누적, 마지막 이용
+class _DdareungiCard extends StatelessWidget {
+  const _DdareungiCard({
+    required this.year,
+    required this.thisYear,
+    required this.all,
+  });
+
+  static const _green = Color(0xFF22C55E);
+
+  final int year;
+  final DdareungiStats thisYear;
+  final DdareungiStats all;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Colors.white.withValues(alpha: 0.55);
+    final last = all.last;
+    return Card(
+      color: Colors.white.withValues(alpha: 0.06),
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.pedal_bike, color: _green),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    '따릉이',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const _Badge(text: '공용', color: _green),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 34),
+              child: Text(
+                '$year년 ${thisYear.count}회'
+                '${last != null ? ' · 마지막 ${formatShortDate(last)}' : ''}'
+                ' · 전체 ${all.count}회 ${formatNum(all.km)} km',
+                style: TextStyle(color: muted),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _Stat(label: '올해 거리', value: '${formatNum(thisYear.km)} km'),
+                _Stat(label: '올해 시간', value: formatDuration(thisYear.seconds)),
+                _Stat(label: '올해 칼로리', value: '${formatThousands(thisYear.calories)} kcal'),
+              ],
+            ),
+          ],
         ),
       ),
     );

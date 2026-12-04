@@ -264,7 +264,10 @@ void main() {
     expect(cardio['kcal'], 380);
     expect(cardio['memo'], '경사 12% · 속도 5.5km/h');
 
-    expect(find.byType(WorkoutInputScreen), findsNothing); // 저장하면 닫힘
+    expect(find.text('운동 완료'), findsOneWidget);
+    await tester.tap(find.text('확인'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WorkoutInputScreen), findsNothing); // 완료 화면을 닫으면 입력 화면도 닫힘
     expect(find.text('운동을 저장했어요'), findsOneWidget);
     expect((await TodayPlanStore.load(now))!.logged, isTrue);
   });

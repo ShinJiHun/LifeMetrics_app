@@ -191,7 +191,7 @@ void main() {
     await tester.tap(find.text('이대로 입력하기'));
     await tester.pumpAndSettle();
     expect(find.byType(WorkoutInputScreen), findsOneWidget);
-    expect(find.text('4세트'), findsOneWidget);
+    expect(find.text('세트4'), findsOneWidget); // 세트마다 카드
     expect(find.text('62.5'), findsNWidgets(4));
   });
 }

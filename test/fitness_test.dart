@@ -189,12 +189,21 @@ void main() {
 
     // 1세트 입력 → 세트 추가하면 같은 값으로 채워짐
     final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), '12.5');
-    await tester.enterText(fields.at(1), '15');
+    // 세트 카드: 반복 횟수 → 무게 순서
+    await tester.enterText(fields.at(0), '15');
+    await tester.enterText(fields.at(1), '12.5');
     await tester.tap(find.text('세트 추가'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNWidgets(4));
-    await tester.enterText(find.byType(TextField).at(2), '14');
+    await tester.enterText(find.byType(TextField).at(3), '14');
+    await tester.pump();
+    expect(find.text('2세트 · 총 30회 · 볼륨 397.5kg'), findsOneWidget);
+    // 무게 + 버튼은 2.5kg 씩
+    await tester.tap(find.byTooltip('무게 늘리기').last);
+    await tester.pump();
+    expect(find.text('16.5'), findsOneWidget);
+    await tester.tap(find.byTooltip('무게 줄이기').last);
+    await tester.pump();
 
     await tester.tap(find.widgetWithText(SwitchListTile, 'PT 수업'));
     await tester.tap(find.text('저장'));
@@ -228,6 +237,13 @@ void main() {
         },
       ],
     });
+    // 저장하면 운동 완료 화면 (GIF · 세트 요약 · 총 볼륨)
+    expect(find.text('운동 완료'), findsOneWidget);
+    expect(find.text('2세트 · 15 · 15회 · 최고 14kg'), findsOneWidget);
+    expect(find.text('1종목 · 총 볼륨 398kg'), findsOneWidget);
+    await tester.tap(find.text('확인'));
+    await tester.pumpAndSettle();
+    expect(find.text('운동 완료'), findsNothing);
     expect(find.text('운동을 저장했어요'), findsOneWidget);
     expect(find.text('운동을 추가해 주세요'), findsOneWidget);
   });

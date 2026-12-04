@@ -12,6 +12,7 @@ import '../../../widgets/bottom_action_bar.dart';
 import '../../../widgets/admin_login_dialog.dart';
 import 'cardio_actual_card.dart';
 import 'exercise_picker_sheet.dart';
+import 'workout_done_dialog.dart';
 import 'workout_recommend_screen.dart' show ExerciseGif;
 
 // 피트니스 입력: 날짜 · PT 여부 → 운동 종목 고르기 → 세트별 무게 × 횟수 → 저장.
@@ -165,6 +166,30 @@ class _WorkoutInputScreenState extends State<WorkoutInputScreen> {
     return exercises;
   }
 
+  // 완료 화면에 보여줄 운동: 웨이트는 세트 요약, 유산소는 시간 · 칼로리
+  List<DoneEntry> _doneEntries(List<WorkoutExercise> exercises, List<CardioLog> cardio) {
+    final items = {for (final d in _drafts) d.item.id: d.item};
+    return [
+      for (final e in exercises)
+        DoneEntry(
+          name: items[e.exerciseItemId]?.nameKo ?? '운동',
+          gifUrl: items[e.exerciseItemId]?.gifUrl,
+          summary: setSummary(e.sets),
+          volumeKg: e.sets.fold<double>(0, (v, s) => v + (s.weight ?? 0) * (s.reps ?? 0)),
+        ),
+      for (final c in cardio)
+        DoneEntry(
+          name: c.name,
+          gifUrl: items[c.exerciseItemId]?.gifUrl,
+          summary: [
+            '${formatNum(c.minutes)}분',
+            if (c.kcal != null) '${c.kcal}kcal',
+            if (c.distanceKm != null) '${formatNum(c.distanceKm!)}km',
+          ].join(' · '),
+        ),
+    ];
+  }
+
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
     final exercises = _validExercises();
@@ -236,6 +261,11 @@ class _WorkoutInputScreenState extends State<WorkoutInputScreen> {
         await log();
       }
       messenger.showSnackBar(const SnackBar(content: Text('운동을 저장했어요')));
+      if (mounted) {
+        // 저장 버튼의 진행 표시를 먼저 끄고 완료 화면을 띄움
+        setState(() => _saving = false);
+        await showWorkoutDone(context, color: _color, entries: _doneEntries(exercises, [?cardioLog, ...draftCardio]));
+      }
       if (_plan case final plan?) {
         // 오늘 추천은 기록 완료로 표시하고 화면을 닫음
         await TodayPlanStore.save(plan.copyWith(logged: true));
@@ -438,6 +468,23 @@ class _DraftExercise {
     );
   }
 
+  // 카드 머리 요약: '3세트 · 총 30회 · 볼륨 600kg' (횟수를 하나도 안 적었으면 null)
+  String? get summary {
+    var reps = 0;
+    double volume = 0;
+    for (final s in sets) {
+      final r = int.tryParse(s.reps.text) ?? 0;
+      reps += r;
+      volume += r * (double.tryParse(s.weight.text) ?? 0);
+    }
+    if (reps == 0) return null;
+    return [
+      '${sets.length}세트',
+      '총 $reps회',
+      if (volume > 0) '볼륨 ${formatNum(volume)}kg',
+    ].join(' · ');
+  }
+
   // 새 세트는 직전 세트 값으로 채워 둠
   void addSet() => sets.add(
     _DraftSet(
@@ -492,8 +539,8 @@ class _DraftCard extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: SizedBox.square(
-                    dimension: 56,
-                    child: ExerciseGif(url: item.gifUrl, cacheWidth: 168),
+                    dimension: 64,
+                    child: ExerciseGif(url: item.gifUrl, cacheWidth: 192),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -514,6 +561,11 @@ class _DraftCard extends StatelessWidget {
                         item.equipmentLabel!,
                         style: TextStyle(color: muted, fontSize: 12),
                       ),
+                    if (!draft.isCardio && draft.summary != null)
+                      Text(
+                        draft.summary!,
+                        style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
                   ],
                 ),
               ),
@@ -528,48 +580,17 @@ class _DraftCard extends StatelessWidget {
             _CardioFields(draft: draft)
           else ...[
           for (final (i, s) in draft.sets.indexed)
-            Padding(
-              padding: const EdgeInsets.only(top: 8, right: 8),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 44,
-                    child: Text(
-                      '${i + 1}세트',
-                      style: TextStyle(color: muted, fontSize: 13),
-                    ),
-                  ),
-                  Expanded(
-                    child: _NumberField(
-                      controller: s.weight,
-                      suffix: 'kg',
-                      decimal: true,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _NumberField(controller: s.reps, suffix: '회'),
-                  ),
-                  SizedBox(
-                    width: 40,
-                    child: draft.sets.length > 1
-                        ? IconButton(
-                            tooltip: '세트 빼기',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () {
-                              draft.sets.removeAt(i).dispose();
-                              onChanged();
-                            },
-                            icon: Icon(
-                              Icons.remove_circle_outline,
-                              color: muted,
-                              size: 20,
-                            ),
-                          )
-                        : null,
-                  ),
-                ],
-              ),
+            _SetCard(
+              index: i,
+              set: s,
+              color: color,
+              onRemove: draft.sets.length > 1
+                  ? () {
+                      draft.sets.removeAt(i).dispose();
+                      onChanged();
+                    }
+                  : null,
+              onChanged: onChanged,
             ),
           TextButton.icon(
             onPressed: () {
@@ -583,6 +604,128 @@ class _DraftCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+// 세트 하나 = 카드 하나 (삼성헬스 운동 기록 화면처럼): 세트 번호 · 빼기, 반복 횟수, 무게
+class _SetCard extends StatelessWidget {
+  const _SetCard({
+    required this.index,
+    required this.set,
+    required this.color,
+    required this.onChanged,
+    this.onRemove,
+  });
+
+  final int index;
+  final _DraftSet set;
+  final Color color;
+  final VoidCallback onChanged;
+  final VoidCallback? onRemove; // 세트가 하나뿐이면 null
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Colors.white.withValues(alpha: 0.55);
+    return Container(
+      margin: const EdgeInsets.only(top: 10, right: 8),
+      padding: const EdgeInsets.fromLTRB(14, 6, 6, 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '세트${index + 1}',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (onRemove != null)
+                IconButton(
+                  tooltip: '세트 빼기',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onRemove,
+                  icon: Icon(Icons.close, color: muted, size: 20),
+                )
+              else
+                const SizedBox(height: 40),
+            ],
+          ),
+          _StepRow(label: '반복 횟수', controller: set.reps, suffix: '회', step: 1, onChanged: onChanged),
+          const SizedBox(height: 8),
+          _StepRow(
+            label: '무게',
+            controller: set.weight,
+            suffix: 'kg',
+            step: 2.5,
+            decimal: true,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// 이름 | [-] 입력칸 [+]
+class _StepRow extends StatelessWidget {
+  const _StepRow({
+    required this.label,
+    required this.controller,
+    required this.suffix,
+    required this.step,
+    required this.onChanged,
+    this.decimal = false,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String suffix;
+  final double step;
+  final bool decimal;
+  final VoidCallback onChanged;
+
+  void _bump(double by) {
+    final v = (double.tryParse(controller.text) ?? 0) + by;
+    final next = v <= 0 ? 0.0 : v;
+    controller.text = next == 0 ? '' : formatNum(next);
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Colors.white.withValues(alpha: 0.55);
+    return Row(
+      children: [
+        SizedBox(
+          width: 72,
+          child: Text(label, style: TextStyle(color: muted, fontSize: 14)),
+        ),
+        IconButton(
+          tooltip: '$label 줄이기',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _bump(-step),
+          icon: Icon(Icons.remove, color: muted),
+        ),
+        Expanded(
+          child: _NumberField(
+            controller: controller,
+            suffix: suffix,
+            decimal: decimal,
+            onChanged: (_) => onChanged(),
+          ),
+        ),
+        IconButton(
+          tooltip: '$label 늘리기',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _bump(step),
+          icon: Icon(Icons.add, color: muted),
+        ),
+      ],
     );
   }
 }
@@ -645,11 +788,13 @@ class _NumberField extends StatelessWidget {
     this.label,
     this.decimal = false,
     this.colon = false,
+    this.onChanged,
   });
 
   final TextEditingController controller;
   final String suffix;
   final String? label;
+  final ValueChanged<String>? onChanged;
   final bool decimal; // 무게는 소수점 허용 (2.5kg 원판 등)
   final bool colon; // 로잉 500m 페이스 2:05
 
@@ -657,6 +802,7 @@ class _NumberField extends StatelessWidget {
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
+      onChanged: onChanged,
       keyboardType: TextInputType.numberWithOptions(decimal: decimal),
       inputFormatters: [
         FilteringTextInputFormatter.allow(

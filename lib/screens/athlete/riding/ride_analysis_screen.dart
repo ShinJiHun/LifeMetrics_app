@@ -9,6 +9,7 @@ import '../../../models/ride.dart';
 import '../../../models/training_goal.dart';
 import '../../../models/training_load.dart';
 import '../../../services/api_client.dart';
+import '../../../services/bike_api.dart';
 import '../../../services/power_api.dart';
 import '../../../services/randonneuring_api.dart';
 import '../../../services/ride_api.dart';
@@ -31,6 +32,7 @@ class RideAnalysisScreen extends StatefulWidget {
     this.powerApi,
     this.rideApi,
     this.randoApi,
+    this.bikeApi,
     this.store,
     this.now,
   });
@@ -38,6 +40,7 @@ class RideAnalysisScreen extends StatefulWidget {
   final PowerApi? powerApi;
   final RideApi? rideApi;
   final RandonneuringApi? randoApi;
+  final BikeApi? bikeApi; // 동계 추이 자전거 이름
   // 폰 캐시. 안 주면 앱 공용 캐시, 단 api 를 직접 주면(테스트) 캐시 없이 서버에서 바로
   final RideStore? store;
   final DateTime? now; // 테스트에서 '오늘' 고정용
@@ -261,6 +264,9 @@ class _RideAnalysisScreenState extends State<RideAnalysisScreen> {
                 ),
                 RideTrendTab(
                   load: _powerApi.fetchTrend,
+                  loadBikeNames: () async => {
+                    for (final b in await (widget.bikeApi ?? BikeApi()).fetchBikes()) b.id: b.name,
+                  },
                   today: _today,
                   color: _color,
                   onOpenRide: _openRide,

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../../../models/ride_trend.dart';
 import '../../../services/api_client.dart';
+import '../../../services/athlete_coach_api.dart';
+import '../../../widgets/admin_login_dialog.dart';
 import '../../../utils/format.dart';
 
 // 라이딩 분석 > 동계 추이: 최근 4주 vs 그 전 4주, 주별 EF · 케이던스 · 누르기, 장거리 심박 드리프트
@@ -15,9 +17,15 @@ class RideTrendTab extends StatefulWidget {
     required this.today,
     required this.color,
     required this.onOpenRide,
+    this.loadBikeNames,
+    this.coachApi,
   });
 
+  final AthleteCoachApi? coachApi; // AI 코치 해석 (관리자 로그인 필요)
+
   final Future<RideTrend> Function() load;
+  // 자전거 id → 이름 (칩 이름). 없거나 실패하면 '자전거 N'
+  final Future<Map<int, String>> Function()? loadBikeNames;
   final DateTime today;
   final Color color;
   final void Function(int id, DateTime? date, String? name) onOpenRide;
@@ -28,6 +36,47 @@ class RideTrendTab extends StatefulWidget {
 
 class _RideTrendTabState extends State<RideTrendTab> with AutomaticKeepAliveClientMixin {
   late Future<RideTrend> _trend = widget.load();
+  Map<int, String> _bikeNames = const {};
+  int? _bike; // 고른 자전거 id, null 이면 전체
+  late final AthleteCoachApi _coach = widget.coachApi ?? AthleteCoachApi();
+  final Map<int?, String> _coachReplies = {}; // 자전거별 AI 해석 (null = 전체)
+  bool _asking = false;
+
+  Future<void> _askCoach(RideTrend t, int? bike) async {
+    if (_asking) return;
+    setState(() => _asking = true);
+    final question = CoachMessage(
+      fromUser: true,
+      text: t.coachPrompt(bikeNames: _bikeNames, bikeName: bike == null ? null : _bikeNames[bike] ?? '자전거 $bike'),
+    );
+    try {
+      CoachReply reply;
+      try {
+        reply = await _coach.ask([question]);
+      } on AdminRequiredException {
+        if (!mounted || !await loginAdminWithDialog(context, _coach.loginAdmin)) {
+          throw const ApiException('관리자 로그인이 필요해요');
+        }
+        reply = await _coach.ask([question]);
+      }
+      if (mounted) setState(() => _coachReplies[bike] = reply.message.text);
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _asking = false);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.loadBikeNames?.call().then(
+      (names) {
+        if (mounted) setState(() => _bikeNames = names);
+      },
+      onError: (Object _) {},
+    );
+  }
 
   static const _good = Color(0xFF34D399);
   static const _warn = Color(0xFFFACC15);
@@ -58,8 +107,8 @@ class _RideTrendTabState extends State<RideTrendTab> with AutomaticKeepAliveClie
             ),
           );
         }
-        final t = snap.data;
-        if (t == null) {
+        final all = snap.data;
+        if (all == null) {
           return Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -71,9 +120,12 @@ class _RideTrendTabState extends State<RideTrendTab> with AutomaticKeepAliveClie
             ),
           );
         }
-        if (t.rides.isEmpty) {
+        if (all.rides.isEmpty) {
           return const Center(child: Text('파워 · 심박이 있는 라이딩이 없어요'));
         }
+        final bikes = all.bikeCounts;
+        final bike = bikes.any((b) => b.$1 == _bike) ? _bike : null;
+        final t = all.forBike(bike);
         final weeks = t.weeks();
         final shown = weeks.length > 26 ? weeks.sublist(weeks.length - 26) : weeks;
         final (now, before) = t.recentVsBefore(widget.today);
@@ -82,6 +134,29 @@ class _RideTrendTabState extends State<RideTrendTab> with AutomaticKeepAliveClie
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
+            if (bikes.length > 1) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (id, count) in [(null, all.rides.length), ...bikes])
+                    ChoiceChip(
+                      label: Text('${id == null ? '전체' : _bikeNames[id] ?? '자전거 $id'} $count'),
+                      selected: bike == id,
+                      onSelected: (_) => setState(() => _bike = id),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+            _InsightCard(
+              lines: t.insights(bikeNames: bike == null ? _bikeNames : const {}),
+              reply: _coachReplies[bike],
+              asking: _asking,
+              color: widget.color,
+              onAsk: () => _askCoach(t, bike),
+            ),
+            const SizedBox(height: 12),
             _Card(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,8 +234,12 @@ class _RideTrendTabState extends State<RideTrendTab> with AutomaticKeepAliveClie
                                 ),
                               ),
                               _Chip(
-                                text: '${r.driftPct!.toStringAsFixed(1)}%',
-                                color: r.driftPct! < 5
+                                text: r.driftSuspicious
+                                    ? '측정 확인 ${r.driftPct!.toStringAsFixed(1)}%'
+                                    : '${r.driftPct!.toStringAsFixed(1)}%',
+                                color: r.driftSuspicious
+                                    ? Colors.white.withValues(alpha: 0.5)
+                                    : r.driftPct! < 5
                                     ? _good
                                     : r.driftPct! < 10
                                     ? _warn
@@ -176,12 +255,75 @@ class _RideTrendTabState extends State<RideTrendTab> with AutomaticKeepAliveClie
             ],
             const SizedBox(height: 10),
             Text(
-              '파워 · 심박이 있는 20분 이상 라이딩만 (따릉이 제외). 드리프트는 1시간 이상 라이딩만 계산해요.',
+              '파워 · 심박이 있는 20분 이상 라이딩만 (따릉이 제외). 드리프트는 1시간 이상 라이딩만 계산하고, '
+              '-5% 아래는 심박 센서 튐 같은 측정 문제로 보고 평균에서 빼요.',
               style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+// 한눈에 보기 (바로 계산한 해석) + AI 코치 해석 버튼 · 답
+class _InsightCard extends StatelessWidget {
+  const _InsightCard({
+    required this.lines,
+    required this.reply,
+    required this.asking,
+    required this.color,
+    required this.onAsk,
+  });
+
+  final List<String> lines;
+  final String? reply;
+  final bool asking;
+  final Color color;
+  final VoidCallback onAsk;
+
+  @override
+  Widget build(BuildContext context) {
+    final body = Colors.white.withValues(alpha: 0.85);
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('한눈에 보기', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          for (final l in lines)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text('· $l', style: TextStyle(color: body, fontSize: 13, height: 1.4)),
+            ),
+          const SizedBox(height: 6),
+          if (reply case final r?) ...[
+            Row(
+              children: [
+                Icon(Icons.auto_awesome, color: color, size: 16),
+                const SizedBox(width: 6),
+                Text('AI 코치 해석', style: TextStyle(color: color, fontWeight: FontWeight.w700)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SelectableText(r, style: TextStyle(color: body, fontSize: 13, height: 1.5)),
+          ] else
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: asking ? null : onAsk,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: color,
+                  side: BorderSide(color: color.withValues(alpha: 0.6)),
+                ),
+                icon: asking
+                    ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.auto_awesome, size: 18),
+                label: Text(asking ? 'AI 코치가 보는 중 (1분쯤)' : 'AI 코치에게 해석 받기'),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

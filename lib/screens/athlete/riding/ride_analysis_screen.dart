@@ -17,6 +17,7 @@ import '../../../utils/format.dart';
 import '../../../widgets/status_message.dart';
 import 'ride_analysis_charts.dart';
 import 'ride_detail_screen.dart';
+import 'ride_trend_tab.dart';
 import 'winter_coach_screen.dart';
 
 // 라이딩 기록 > 라이딩 분석: 라이덕처럼 가민 파워미터 기록으로 본 내 라이딩 능력
@@ -166,7 +167,7 @@ class _RideAnalysisScreenState extends State<RideAnalysisScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: Colors.transparent,
@@ -200,6 +201,7 @@ class _RideAnalysisScreenState extends State<RideAnalysisScreen> {
               Tab(text: '존 · 지구력'),
               Tab(text: '훈련 부하'),
               Tab(text: '랜도너 목표'),
+              Tab(text: '동계 추이'),
             ],
           ),
         ),
@@ -256,6 +258,12 @@ class _RideAnalysisScreenState extends State<RideAnalysisScreen> {
                   load: _loadGoalData,
                   today: _today,
                   color: _color,
+                ),
+                RideTrendTab(
+                  load: _powerApi.fetchTrend,
+                  today: _today,
+                  color: _color,
+                  onOpenRide: _openRide,
                 ),
               ],
             );

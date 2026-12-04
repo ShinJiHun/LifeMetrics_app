@@ -277,6 +277,34 @@ void main() {
     expect(find.byType(RideMapScreen), findsOneWidget);
   });
 
+  testWidgets('피드: 자전거가 둘 이상이면 자전거 칩으로 거름', (tester) async {
+    final client = MockClient((req) async {
+      final body = switch (req.url.path) {
+        '/api/activity/list' => [
+          ride(3, '2026-09-22T07:35:00Z', name: '출근 따릉이', rideType: 'DDAREUNGI'),
+          ride(2, '2026-09-20T07:35:00Z', name: '아침 라이딩'),
+          ride(1, '2026-08-20T04:54:04Z', name: '부산 - 포항 라이딩'),
+        ],
+        _ => <String, Object>{},
+      };
+      return http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
+    });
+    await pumpFeed(tester, client);
+
+    expect(find.text('전체 3'), findsOneWidget);
+    expect(find.text('GTR PRO TE 2'), findsOneWidget);
+    expect(find.text('따릉이 1'), findsOneWidget);
+    expect(tester.widgetList(find.byType(RideCard)).length, greaterThanOrEqualTo(2));
+
+    await tester.tap(find.text('따릉이 1'));
+    await tester.pumpAndSettle();
+    expect(tester.widgetList<RideCard>(find.byType(RideCard)).map((c) => c.ride.id), [3]);
+
+    await tester.tap(find.text('GTR PRO TE 2'));
+    await tester.pumpAndSettle();
+    expect(tester.widgetList<RideCard>(find.byType(RideCard)).map((c) => c.ride.id), [2, 1]);
+  });
+
   testWidgets('피드: 연결 실패 → 다시 시도 → 빈 목록', (tester) async {
     var calls = 0;
     final client = MockClient((_) async {

@@ -39,6 +39,20 @@ class _RideFeedScreenState extends State<RideFeedScreen> {
   int _page = 0; // 마지막으로 받은 페이지
   bool _hasMore = true;
   bool _loadingMore = false;
+  String? _bike; // 고른 자전거 (라이딩의 bikeLabel). null 이면 전체, _noBike 면 자전거 없는 기록
+
+  static const _noBike = '\u0000';
+
+  // 자전거별 라이딩 수 (많은 순). 기록에 자전거가 없으면 _noBike
+  static List<(String, int)> _bikeCounts(List<Ride> rides) {
+    final counts = <String, int>{};
+    for (final r in rides) {
+      final k = r.bikeLabel ?? _noBike;
+      counts[k] = (counts[k] ?? 0) + 1;
+    }
+    return counts.entries.map((e) => (e.key, e.value)).toList()
+      ..sort((a, b) => b.$2.compareTo(a.$2));
+  }
 
   @override
   void initState() {
@@ -207,12 +221,49 @@ class _RideFeedScreenState extends State<RideFeedScreen> {
                     ),
                   ],
                 )
-              : ListView.separated(
+              : _list(rides),
+        ),
+      },
+    );
+  }
+
+  // 자전거가 둘 이상이면 맨 위에 자전거 칩, 고른 자전거 기록만
+  Widget _list(List<Ride> all) {
+    final bikes = _bikeCounts(all);
+    final chips = bikes.length > 1;
+    final bike = chips && bikes.any((b) => b.$1 == _bike) ? _bike : null;
+    final rides = bike == null
+        ? all
+        : all.where((r) => (r.bikeLabel ?? _noBike) == bike).toList();
+    final head = chips ? 1 : 0;
+    return ListView.separated(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                  itemCount: rides.length + (_hasMore ? 1 : 0),
+                  itemCount: head + rides.length + (_hasMore ? 1 : 0),
                   separatorBuilder: (_, _) => const SizedBox(height: 14),
-                  itemBuilder: (_, i) {
+                  itemBuilder: (_, index) {
+                    if (chips && index == 0) {
+                      // 칩이 화면 밖으로 숨지 않게 줄바꿈
+                      return Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final (label, count) in [(null, all.length), ...bikes])
+                              ChoiceChip(
+                                  label: Text(
+                                    '${switch (label) {
+                                      null => '전체',
+                                      _noBike => '자전거 없음',
+                                      final String l => l,
+                                    }} $count',
+                                  ),
+                                  selected: bike == label,
+                                  onSelected: (_) => setState(() => _bike = label),
+                                ),
+                          ],
+                      );
+                    }
+                    final i = index - head;
                     // 끝에 닿으면 다음 페이지
                     if (i == rides.length) {
                       WidgetsBinding.instance.addPostFrameCallback(
@@ -229,10 +280,7 @@ class _RideFeedScreenState extends State<RideFeedScreen> {
                       api: _api,
                     );
                   },
-                ),
-        ),
-      },
-    );
+                );
   }
 }
 
